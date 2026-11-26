@@ -5,7 +5,7 @@
 }
 :local serverName "example.cz"
 :local serverAddress "ovpn.example.cz"
-:local clientPassphrase "example1234"
+:local exportPassphrase "example1234"
 :local ipLocalAddress "10.8.3.1"
 :local ipPoolRange "10.8.3.2-10.8.3.199"
 
