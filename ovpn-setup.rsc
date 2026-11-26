@@ -1,7 +1,7 @@
 :local clientSecrets {
-    {"name"="klient1"; "pass"="Heslo1"};
-    {"name"="klient2"; "pass"="Heslo2"};
-    {"name"="klient3"; "pass"="Heslo3"};
+    {"name"="klient1"; "pass"="Heslo1"; "comment"="Pepa"};
+    {"name"="klient2"; "pass"="Heslo2"; "comment"="Honza"};
+    {"name"="klient3"; "pass"="Heslo3"; "comment"="Martin"};
 }
 :local serverName "example.cz"
 :local serverAddress "ovpn.example.cz"
@@ -15,13 +15,14 @@
 :local clNameCert  ("$prefixName_$serverName_client_")
 :local profileName ("$prefixName_$serverName_profile")
 :local ipPoolName  ("$prefixName_$serverName_pool")
+:local daysValid   3600
 
 :if ([:len [/system script job find where script=[:jobname]]] > 1) do={
     /log error "OVPN: script instance already running"
     :error "OVPN: script instance already running"
 }
 
-/log error "OVPN: start generation, version 1.01"
+/log error "OVPN: start generation, version 1.02"
 
 # CERT FIX NAME - imported key
 /certificate set [find where common-name=$caNameCert] name=$caNameCert trusted=yes
@@ -37,7 +38,7 @@
     }
 } else={
     /log info ("OVPN: ADD CERT CA: $caNameCert")
-    /certificate/add name=$caNameCert common-name=$caNameCert days-valid=4350 key-usage=crl-sign,key-cert-sign
+    /certificate/add name=$caNameCert common-name=("$serverAddress_ca") days-valid=$daysValid key-usage=crl-sign,key-cert-sign
     /log info ("OVPN: SIGN: $caNameCert")
     /certificate/sign $caNameCert
     :delay 250ms
@@ -54,7 +55,17 @@
     }
 } else={
     /log info ("OVPN: ADD CERT: $svNameCert")
-    /certificate/add name=$svNameCert common-name=$svNameCert days-valid=4350 key-usage=tls-server
+    :local sanValue ""
+    :if (([:typeof [:toip $serverAddress]] = "ip") && ($serverAddress ~ "\\.")) do={
+        :set sanValue "IP:$serverAddress"
+    } else={
+        :if ([:typeof [:toip6 $serverHost]] = "ip6") do={
+            :set sanValue "IP:$serverAddress"
+        } else={
+            :set sanValue "DNS:$serverAddress"
+        }
+    }
+    /certificate/add name=$svNameCert common-name=$serverAddress subject-alt-name=$sanValue days-valid=$daysValid key-usage=digital-signature,key-encipherment,tls-server
     /log info ("OVPN: SIGN: $svNameCert")
     :delay 250ms
     /certificate/sign $svNameCert ca=$caNameCert
@@ -63,8 +74,8 @@
 }
 
 # CERT EXPORT FOR BACKUP
-/certificate/export-certificate $svNameCert type=pkcs12 export-passphrase=$clientPassphrase
-/certificate/export-certificate $caNameCert type=pkcs12 export-passphrase=$clientPassphrase
+/certificate/export-certificate $svNameCert type=pkcs12 export-passphrase=$exportPassphrase
+/certificate/export-certificate $caNameCert type=pkcs12 export-passphrase=$exportPassphrase
 :delay 250ms
 
 :if ([:len [/ip/pool/find where name=$ipPoolName]] > 0) do={
@@ -101,6 +112,7 @@
 
     :local user ($c->"name")
     :local pass ($c->"pass")
+    :local comment ($c->"comment")
 
     # KONTROLA EXISTENCE CERTIFIKÁTU
     :if ([:len [/certificate/find where name=($clNameCert . $user)]] > 0) do={
@@ -108,7 +120,7 @@
     } else={
         /log info ("OVPN: ADD CERT: $user")
         # 1) vytvoření klientského certifikátu
-        /certificate add name=($clNameCert . $user) common-name=($clNameCert . $user) key-size=2048 days-valid=4350 key-usage=tls-client
+        /certificate add name=($clNameCert . $user) common-name=$user key-size=2048 days-valid=$daysValid key-usage=digital-signature,tls-client
 
         /log info ("OVPN: SIGN: $user")
         # 2) podepsání certifikátu CA
@@ -119,15 +131,15 @@
 
     :if ([:len [/ppp secret/find where name=$user]] > 0) do={
         /log info ("OVPN: SET PPP SECRET: $user")
-        /ppp secret set $user password="$pass" service=ovpn profile=$profileName
+        /ppp secret set $user password="$pass" service=ovpn profile=$profileName comment="$comment"
     } else={
         /log info ("OVPN: ADD PPP SECRET: $user")
-        /ppp secret add name="$user" password="$pass" service=ovpn profile=$profileName
+        /ppp secret add name="$user" password="$pass" service=ovpn profile=$profileName comment="$comment"
     }
 
     /log info ("OVPN: EXPORT: $user")
     # 5) export .ovpn souboru
-    /certificate/export-certificate ($clNameCert . $user) type=pem export-passphrase=$clientPassphrase
+    /certificate/export-certificate ($clNameCert . $user) type=pem export-passphrase=$exportPassphrase
     :delay 250ms
 
     /interface/ovpn-server/server/export-client-configuration \
