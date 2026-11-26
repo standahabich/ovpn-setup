@@ -25,8 +25,8 @@
 /log error "OVPN: start generation, version 1.02"
 
 # CERT FIX NAME - imported key
-/certificate set [find where common-name=$caNameCert] name=$caNameCert trusted=yes
-/certificate set [find where common-name=$svNameCert] name=$svNameCert trusted=yes
+/certificate set [find where common-name=($serverAddress . "_ca")] name=$caNameCert trusted=yes
+/certificate set [find where common-name=$serverAddress] name=$svNameCert trusted=yes
 
 # CA
 /log warning "OVPN: #### CA ####"
@@ -38,7 +38,7 @@
     }
 } else={
     /log info ("OVPN: ADD CERT CA: $caNameCert")
-    /certificate/add name=$caNameCert common-name=("$serverAddress_ca") days-valid=$daysValid key-usage=crl-sign,key-cert-sign
+    /certificate/add name=$caNameCert common-name=($serverAddress . "_ca") days-valid=$daysValid key-usage=crl-sign,key-cert-sign
     /log info ("OVPN: SIGN: $caNameCert")
     /certificate/sign $caNameCert
     :delay 250ms
@@ -59,7 +59,7 @@
     :if (([:typeof [:toip $serverAddress]] = "ip") && ($serverAddress ~ "\\.")) do={
         :set sanValue "IP:$serverAddress"
     } else={
-        :if ([:typeof [:toip6 $serverHost]] = "ip6") do={
+        :if ([:typeof [:toip6 $serverAddress]] = "ip6") do={
             :set sanValue "IP:$serverAddress"
         } else={
             :set sanValue "DNS:$serverAddress"
@@ -96,7 +96,9 @@
 
 :if ([:len [/interface/ovpn-server/server/find where name=$serverName]] > 0) do={
     /log info ("OVPN: EDIT SERVER: $serverName")
-    /interface/ovpn-server/server/set [/interface/ovpn-server/server/find where name=$serverName] certificate=$svNameCert require-client-certificate=yes default-profile=$profileName
+    /interface/ovpn-server/server/set [find where name=$serverName] certificate=$svNameCert require-client-certificate=yes default-profile=$profileName  disabled=yes
+    :delay 1s
+    /interface/ovpn-server/server/set [find where name=$serverName] disabled=no
 } else={
     /log info ("OVPN: ADD SERVER: $serverName")
     /interface/ovpn-server/server/add name=$serverName certificate=$svNameCert require-client-certificate=yes cipher=aes256-cbc disabled=no default-profile=$profileName
